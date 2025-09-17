@@ -128,38 +128,25 @@ struct SSTable {
         // 分配最大可能的空间
         int max_cap = newer_size + older_size;
         Entry* out = (Entry*)malloc(sizeof(Entry) * max_cap);
-        int in = 0, io = 0;
+        int in = 0, io = 0, pos = 0;
         while (in < newer_size && io < older_size) {
             if (newer_arr[in].key < older_arr[io].key) {
-                out[in+io] = newer_arr[in];
+                out[pos++] = newer_arr[in];
                 ++in;
             } else if (newer_arr[in].key > older_arr[io].key) {
-                out[in+io] = older_arr[io];
+                out[pos++] = older_arr[io];
                 ++io;
             } else {
                 // equal keys -> choose newer's entry (overwrite older)
-                out[in+io] = newer_arr[in];
+                out[pos++] = newer_arr[in];
                 ++in; ++io;
             }
         }
-        while (in < newer_size) { out[in+io] = newer_arr[in]; ++in; }
-        while (io < older_size) { out[in+io] = older_arr[io]; ++io; }
-        int out_size = in + io;
-
-        int k = 0;
-        for (int i = 0; i < out_size; ++i) {
-            if (k > 0 && out[k-1].key == out[i].key) {
-                out[k-1] = out[i];
-            } else {
-                out[k++] = out[i];
-            }
-        }
-        //然后根据最大的内容将数组压缩回去
-        Entry* final_arr = (Entry*)malloc(sizeof(Entry) * k);
-        for (int i = 0; i < k; ++i) final_arr[i] = out[i];
-        free(out);
+        while (in < newer_size) { out[pos++] = newer_arr[in]; ++in; }
+        while (io < older_size) { out[pos++] = older_arr[io]; ++io; }
+        // 这里还可以优化一下，把out后面的那些内容缩减回去
         SSTable* s = (SSTable*)malloc(sizeof(SSTable));
-        new (s) SSTable(final_arr, k, k);
+        new (s) SSTable(out, pos, pos);
         return s;
     }
 
@@ -285,12 +272,13 @@ struct LSM {
 
         Level* lv = levels.data[level_idx];
         if (lv->sst == nullptr) {
-            // 该层为空且能够放得下就直接放入；若大小超过，则推进到下一层
+            // 该层为空，直接放入；若该 sst 的大小超过本层 capacity，则需要推进到下一层
+            lv->sst = newcomer;
             if (lv->sst->size > lv->capacity) {
+                // 需要推进到下一层
                 SSTable* to_move = lv->sst;
+                lv->sst = nullptr;
                 place_sstable_at_level(to_move, level_idx + 1);
-            }else {
-                lv->sst = newcomer;
             }
             return;
         } else {
@@ -347,17 +335,29 @@ int main() {
         for (int i = 1; i < 5; ++i) {
             int key = round * 10 + i;
             db.put(key, key * 10);
-            printf("After put %d:\n");
-            db.debug_print();
+            // printf("After put %d:\n");
+            // db.debug_print();
         }
     }
 
-    // db.debug_print();
+    db.debug_print();
+
+    for (int round = 1; round < 8; ++round) {
+        for (int i = 1; i < 5; ++i) {
+            int key = round * 10 + i;
+            db.put(key, key);
+            // printf("After put %d:\n");
+            // db.debug_print();
+        }
+    }
+
+    db.debug_print();
 
     // 测试查询
     int v;
     if (db.get(4, v)) printf("Found key=4 val=%d\n", v); else printf("key=4 not found\n");
     if (db.get(14, v)) printf("Found key=14 val=%d\n", v); else printf("key=14 not found\n");
+    if (db.get(74, v)) printf("Found key=74 val=%d\n", v); else printf("key=74 not found\n");
     if (db.get(104, v)) printf("Found key=104 val=%d\n", v); else printf("key=104 not found\n");
 
     return 0;
